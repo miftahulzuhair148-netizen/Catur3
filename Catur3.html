@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gold Chess Elite Pro | Seamless Swap</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --sq-light: #f0d9b5;
+            --sq-dark: #b58863;
+        }
+
+        body {
+            background: #0a0a0a;
+            color: #e2e8f0;
+            font-family: 'Inter', system-ui, sans-serif;
+            margin: 0;
+            display: flex;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .main-container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        #board-container {
+            position: relative;
+            padding: 10px;
+            background: #1a1a1a;
+            border-radius: 8px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+        }
+
+        #board {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            width: min(85vw, 520px);
+            aspect-ratio: 1/1;
+            transition: transform 0.8s cubic-bezier(0.65, 0, 0.35, 1);
+        }
+
+        /* Kelas rotasi visual */
+        .flipped { transform: rotate(180deg); }
+
+        .square {
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+        }
+
+        /* Menjaga elemen tetap tegak lurus saat papan berputar */
+        .flipped .piece, 
+        .flipped .coord, 
+        .flipped .hint-dot, 
+        .flipped .hint-ring {
+            transform: rotate(180deg);
+        }
+
+        .square.light { background-color: var(--sq-light); }
+        .square.dark { background-color: var(--sq-dark); }
+
+        .piece {
+            width: 90%;
+            height: 90%;
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+            z-index: 10;
+            transition: transform 0.2s ease;
+            pointer-events: none;
+        }
+
+        .w-piece { filter: drop-shadow(0 2px 3px rgba(0,0,0,0.3)); }
+        .b-piece { filter: brightness(0.1) drop-shadow(0 2px 3px rgba(255,255,255,0.15)); }
+
+        .coord {
+            position: absolute;
+            font-size: 10px;
+            font-weight: 900;
+            pointer-events: none;
+            opacity: 0.6;
+            user-select: none;
+        }
+        .rank-c { left: 2px; top: 2px; }
+        .file-c { right: 2px; bottom: 2px; }
+        .light .coord { color: var(--sq-dark); }
+        .dark .coord { color: var(--sq-light); }
+
+        .selected { background-color: rgba(212, 175, 55, 0.8) !important; }
+        .last-move { background-color: rgba(255, 255, 255, 0.35) !important; }
+        .check-state { background: radial-gradient(circle, #ff3b3b 0%, transparent 85%) !important; }
+
+        .hint-dot { width: 24%; height: 24%; background: rgba(0,0,0,0.15); border-radius: 50%; }
+        .hint-ring { width: 80%; height: 80%; border: 5px solid rgba(0,0,0,0.15); border-radius: 50%; }
+
+        .sidebar {
+            width: 380px;
+            background: #111;
+            border-left: 1px solid #222;
+            display: flex;
+            flex-direction: column;
+            padding: 30px;
+        }
+
+        #move-log {
+            flex: 1;
+            background: #080808;
+            border-radius: 12px;
+            margin: 20px 0;
+            padding: 15px;
+            overflow-y: auto;
+            font-family: 'JetBrains Mono', monospace;
+            border: 1px solid #1a1a1a;
+        }
+
+        .modal-wrap {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.92);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            backdrop-filter: blur(5px);
+        }
+
+        @media (max-width: 1024px) {
+            body { flex-direction: column; overflow-y: auto; }
+            .sidebar { width: 100%; border-left: none; }
+            #board { width: 92vw; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="main-container">
+        <!-- Info Lawan -->
+        <div class="w-full max-w-[520px] flex justify-between items-center mb-6">
+            <div class="flex items-center gap-4">
+                <div class="w-12 h-12 bg-zinc-800 rounded-lg flex items-center justify-center text-2xl">🤖</div>
+                <div>
+                    <h3 class="font-bold text-sm" id="opp-name">Gemini AI (Hitam)</h3>
+                    <p id="ai-status" class="text-[10px] text-zinc-500 uppercase tracking-widest">Siap</p>
+                </div>
+            </div>
+            <div id="turn-info" class="bg-amber-500 text-black px-5 py-1.5 rounded-full text-xs font-black uppercase shadow-lg">Putih Jalan</div>
+        </div>
+
+        <div id="board-container">
+            <div id="board"></div>
+        </div>
+
+        <!-- Info Pemain -->
+        <div class="w-full max-w-[520px] mt-6 flex items-center gap-4">
+            <div class="w-12 h-12 bg-amber-600 rounded-lg flex items-center justify-center text-2xl">👤</div>
+            <div>
+                <h3 class="font-bold text-sm" id="player-name">Pemain (Putih)</h3>
+                <p class="text-[10px] text-zinc-500 uppercase tracking-widest">Master Taktik</p>
+            </div>
+        </div>
+    </div>
+
+    <aside class="sidebar">
+        <h1 class="text-3xl font-black italic mb-1 uppercase tracking-tighter">Gold<span class="text-amber-500">Elite</span></h1>
+        <p class="text-[10px] text-zinc-600 font-bold tracking-[0.3em] mb-8 uppercase">V6.0 Robust Engine</p>
+
+        <div class="grid grid-cols-2 gap-3 mb-4">
+            <button onclick="undoMove()" class="bg-zinc-800 hover:bg-zinc-700 py-3 rounded-xl text-[10px] font-bold uppercase border border-zinc-700 transition-colors">Undo</button>
+            <button onclick="resetGame()" class="bg-zinc-800 hover:bg-zinc-700 py-3 rounded-xl text-[10px] font-bold uppercase border border-zinc-700 transition-colors">Reset</button>
+        </div>
+        
+        <button onclick="swapSides()" class="w-full bg-amber-600 hover:bg-amber-500 text-black py-4 rounded-xl text-[10px] font-black uppercase mb-6 shadow-lg shadow-amber-600/20 active:scale-95 transition-all">
+            Tukar Sisi (Tanpa Reset)
+        </button>
+
+        <div id="move-log"></div>
+    </aside>
+
+    <div id="end-modal" class="modal-wrap">
+        <div class="text-center p-12 bg-zinc-900 rounded-[40px] border border-amber-500/20 shadow-2xl">
+            <div id="modal-icon" class="text-7xl mb-6">🏁</div>
+            <h2 id="modal-title" class="text-4xl font-black mb-2 uppercase">SELESAI</h2>
+            <p id="modal-desc" class="text-zinc-400 mb-10 text-lg">Permainan berakhir.</p>
+            <button onclick="resetGame()" class="bg-amber-500 text-black px-16 py-4 rounded-2xl font-black uppercase hover:scale-105 transition-transform shadow-xl shadow-amber-500/30">Main Lagi</button>
+        </div>
+    </div>
+
+<script>
+/** * KONFIGURASI BIDAK & NILAI
+ */
+const PIECES = {
+    wP: 'https://lichess1.org/assets/piece/alpha/wP.svg', wN: 'https://lichess1.org/assets/piece/alpha/wN.svg',
+    wB: 'https://lichess1.org/assets/piece/alpha/wB.svg', wR: 'https://lichess1.org/assets/piece/alpha/wR.svg',
+    wQ: 'https://lichess1.org/assets/piece/alpha/wQ.svg', wK: 'https://lichess1.org/assets/piece/alpha/wK.svg',
+    bP: 'https://lichess1.org/assets/piece/alpha/bP.svg', bN: 'https://lichess1.org/assets/piece/alpha/bN.svg',
+    bB: 'https://lichess1.org/assets/piece/alpha/bB.svg', bR: 'https://lichess1.org/assets/piece/alpha/bR.svg',
+    bQ: 'https://lichess1.org/assets/piece/alpha/bQ.svg', bK: 'https://lichess1.org/assets/piece/alpha/bK.svg'
+};
+
+const VALUES = { p: 10, n: 32, b: 33, r: 50, q: 90, k: 900 };
+
+// Global States
+let board = [];
+let turn = 'w';
+let aiColor = 'b';
+let selected = null;
+let moves = [];
+let history = [];
+let lastMove = null;
+let movedSet = new Set();
+let ep = null;
+let isThinking = false;
+
+/**
+ * INISIALISASI GAME
+ */
+function init() {
+    board = [
+        ['bR','bN','bB','bQ','bK','bB','bN','bR'],
+        ['bP','bP','bP','bP','bP','bP','bP','bP'],
+        ['','','','','','','',''],
+        ['','','','','','','',''],
+        ['','','','','','','',''],
+        ['','','','','','','',''],
+        ['wP','wP','wP','wP','wP','wP','wP','wP'],
+        ['wR','wN','wB','wQ','wK','wB','wN','wR']
+    ];
+    turn = 'w'; selected = null; moves = []; history = []; movedSet = new Set();
+    ep = null; lastMove = null; isThinking = false;
+    document.getElementById('move-log').innerHTML = '';
+    document.getElementById('end-modal').style.display = 'none';
+    renderUI();
+    updateUIState();
+    checkAIRun();
+}
+
+/**
+ * RENDER PAPAN
+ */
+function renderUI() {
+    const el = document.getElementById('board');
+    el.innerHTML = '';
+    for(let r=0; r<8; r++) {
+        for(let c=0; c<8; c++) {
+            const sq = document.createElement('div');
+            sq.className = `square ${(r+c)%2 ? 'dark' : 'light'}`;
+            sq.dataset.r = r; sq.dataset.c = c;
+            
+            // Label Koordinat
+            if (c === 0) sq.innerHTML += `<span class="coord rank-c">${8-r}</span>`;
+            if (r === 7) sq.innerHTML += `<span class="coord file-c">${String.fromCharCode(97+c)}</span>`;
+            
+            sq.onclick = () => onSqClick(r, c);
+            el.appendChild(sq);
+        }
+    }
+}
+
+/**
+ * UPDATE VISUAL
+ */
+function updateUIState() {
+    const boardEl = document.getElementById('board');
+    const check = isCheck(turn, board);
+    
+    // Rotasi Papan secara Visual
+    if (aiColor === 'w') boardEl.classList.add('flipped');
+    else boardEl.classList.remove('flipped');
+
+    document.querySelectorAll('.square').forEach(sq => {
+        const r = +sq.dataset.r, c = +sq.dataset.c;
+        const p = board[r][c];
+        let pDiv = sq.querySelector('.piece');
+
+        // Render Bidak
+        if(p) {
+            if(!pDiv) { pDiv = document.createElement('div'); sq.appendChild(pDiv); }
+            pDiv.className = `piece ${p[0]==='w'?'w-piece':'b-piece'}`;
+            pDiv.style.backgroundImage = `url(${PIECES[p]})`;
+        } else if(pDiv) pDiv.remove();
+
+        // Highlight
+        sq.classList.remove('selected', 'last-move', 'check-state');
+        if(selected && selected.r === r && selected.c === c) sq.classList.add('selected');
+        if(lastMove && ((lastMove.sr===r && lastMove.sc===c) || (lastMove.dr===r && lastMove.dc===c))) sq.classList.add('last-move');
+        if(check && p === turn + 'K') sq.classList.add('check-state');
+
+        // Hints
+        const oldH = sq.querySelector('.hint-dot, .hint-ring');
+        if(oldH) oldH.remove();
+        const m = moves.find(mv => mv.dr === r && mv.dc === c);
+        if(m) {
+            const h = document.createElement('div');
+            h.className = (board[r][c] || m.type === 'ep') ? 'hint-ring' : 'hint-dot';
+            sq.appendChild(h);
+        }
+    });
+
+    // Update Text UI
+    document.getElementById('turn-info').textContent = turn === 'w' ? 'Putih Jalan' : 'Hitam Jalan';
+    document.getElementById('turn-info').className = turn === 'w' ? 
+        'bg-amber-500 text-black px-5 py-1.5 rounded-full text-xs font-black uppercase shadow-lg' : 
+        'bg-zinc-700 text-white px-5 py-1.5 rounded-full text-xs font-black uppercase shadow-lg';
+    
+    document.getElementById('opp-name').textContent = `Gemini AI (${aiColor === 'w' ? 'Putih' : 'Hitam'})`;
+    document.getElementById('player-name').textContent = `Pemain (${aiColor === 'w' ? 'Hitam' : 'Putih'})`;
+    document.getElementById('ai-status').textContent = isThinking ? 'Sedang Berpikir...' : (turn === aiColor ? 'Giliran AI' : 'Menunggu Anda');
+}
+
+/**
+ * FUNGSI SWAP SISI (DIPERBAIKI: HANYA VISUAL & KONTROL)
+ */
+function swapSides() {
+    // Tukar identitas AI
+    aiColor = aiColor === 'w' ? 'b' : 'w';
+    
+    // Reset state seleksi sementara agar tidak ada bug input klik
+    selected = null;
+    moves = [];
+    
+    // Perbarui Tampilan (Papan akan berputar secara visual)
+    updateUIState();
+    
+    // Cek apakah AI perlu jalan sekarang
+    checkAIRun();
+}
+
+/**
+ * KLIK KOTAK
+ */
+function onSqClick(r, c) {
+    if(turn === aiColor || isThinking) return;
+
+    if(selected) {
+        const m = moves.find(mv => mv.dr === r && mv.dc === c);
+        if(m) { execMove(m); return; }
+    }
+
+    if(board[r][c] && board[r][c][0] === turn) {
+        selected = {r, c};
+        moves = getValidMoves(r, c, board, true);
+    } else {
+        selected = null; moves = [];
+    }
+    updateUIState();
+}
+
+/**
+ * EKSEKUSI LANGKAH
+ */
+function execMove(m, silent = false) {
+    const p = board[m.sr][m.sc];
+    
+    // Simpan history
+    history.push({
+        board: board.map(row => [...row]),
+        turn, lastMove, movedSet: new Set(movedSet), ep
+    });
+
+    // Handle En Passant
+    if(m.type === 'ep') board[m.sr][m.dc] = '';
+    
+    // Handle Castle
+    if(m.type === 'castle') {
+        const rkC = m.dc === 6 ? 7 : 0;
+        const rkDest = m.dc === 6 ? 5 : 3;
+        board[m.dr][rkDest] = board[m.dr][rkC];
+        board[m.dr][rkC] = '';
+    }
+
+    // Move Piece
+    board[m.dr][m.dc] = p;
+    board[m.sr][m.sc] = '';
+
+    // Promotion
+    if(p[1] === 'P' && (m.dr === 0 || m.dr === 7)) board[m.dr][m.dc] = p[0] + 'Q';
+
+    // Update state
+    movedSet.add(`${m.sr},${m.sc}`);
+    ep = (p[1] === 'P' && Math.abs(m.dr - m.sr) === 2) ? {r:(m.sr+m.dr)/2, c:m.sc} : null;
+    lastMove = m;
+    
+    if(!silent) logMove(m, p);
+    
+    turn = turn === 'w' ? 'b' : 'w';
+    selected = null; moves = [];
+    
+    updateUIState();
+    
+    if(!isGameOver()) checkAIRun();
+}
+
+function checkAIRun() {
+    if(turn === aiColor && !isThinking) {
+        isThinking = true;
+        updateUIState();
+        setTimeout(makeAIMove, 600);
+    }
+}
+
+/**
+ * LOGIKA GERAKAN (STANDARD CHESS)
+ */
+function getPseudoMoves(r, c, b, checkCastle = true) {
+    const p = b[r][c]; if(!p) return [];
+    const color = p[0], type = p[1], res = [];
+    const add = (nr, nc, t='std') => {
+        if(nr<0||nr>7||nc<0||nc>7) return false;
+        if(!b[nr][nc]) { res.push({sr:r, sc:c, dr:nr, dc:nc, type:t}); return true; }
+        if(b[nr][nc][0] !== color) { res.push({sr:r, sc:c, dr:nr, dc:nc, type:t}); return false; }
+        return false;
+    };
+
+    if(type === 'P') {
+        const d = color === 'w' ? -1 : 1;
+        if(!b[r+d]?.[c]) {
+            add(r+d, c);
+            if(((color==='w'&&r===6)||(color==='b'&&r===1)) && !b[r+2*d][c]) add(r+2*d, c);
+        }
+        [-1, 1].forEach(dc => {
+            const tr=r+d, tc=c+dc;
+            if(b[tr]?.[tc] && b[tr][tc][0] !== color) add(tr, tc);
+            if(ep && ep.r === tr && ep.c === tc) res.push({sr:r, sc:c, dr:tr, dc:tc, type:'ep'});
+        });
+    } else if(type === 'N') {
+        [[-2,1],[-1,2],[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1]].forEach(o => add(r+o[0], c+o[1]));
+    } else if(type === 'B' || type === 'Q') {
+        [[-1,-1],[-1,1],[1,-1],[1,1]].forEach(o => { for(let i=1;i<8;i++) if(!add(r+o[0]*i, c+o[1]*i)) break; });
+    } if(type === 'R' || type === 'Q') {
+        [[-1,0],[1,0],[0,-1],[0,1]].forEach(o => { for(let i=1;i<8;i++) if(!add(r+o[0]*i, c+o[1]*i)) break; });
+    } else if(type === 'K') {
+        [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]].forEach(o => add(r+o[0], c+o[1]));
+        if(checkCastle && !movedSet.has(`${r},4`) && !isCheck(color, b)) {
+            // King Side
+            if(!movedSet.has(`${r},7`) && !b[r][5] && !b[r][6] && isPathSafe(r, [5,6], color, b)) 
+                res.push({sr:r, sc:c, dr:r, dc:6, type:'castle'});
+            // Queen Side
+            if(!movedSet.has(`${r},0`) && !b[r][1] && !b[r][2] && !b[r][3] && isPathSafe(r, [2,3], color, b)) 
+                res.push({sr:r, sc:c, dr:r, dc:2, type:'castle'});
+        }
+    }
+    return res;
+}
+
+function getValidMoves(r, c, b, cc = true) {
+    const col = b[r][c][0];
+    return getPseudoMoves(r, c, b, cc).filter(m => {
+        const tmp = b.map(row => [...row]);
+        if(m.type==='ep') tmp[m.sr][m.dc] = '';
+        tmp[m.dr][m.dc] = tmp[m.sr][m.sc]; tmp[m.sr][m.sc] = '';
+        return !isCheck(col, tmp);
+    });
+}
+
+function isCheck(col, b) {
+    let kr, kc;
+    for(let r=0;r<8;r++) for(let c=0;c<8;c++) if(b[r][c]===col+'K'){kr=r;kc=c;break;}
+    if(kr === undefined) return false;
+    const opp = col==='w'?'b':'w';
+    for(let r=0;r<8;r++) for(let c=0;c<8;c++) {
+        if(b[r][c] && b[r][c][0]===opp) {
+            if(getPseudoMoves(r,c,b,false).some(m => m.dr===kr && m.dc===kc)) return true;
+        }
+    }
+    return false;
+}
+
+function isPathSafe(r, cols, col, b) {
+    return cols.every(c => {
+        const tmp = b.map(row => [...row]);
+        tmp[r][c] = col+'K'; tmp[r][4] = '';
+        return !isCheck(col, tmp);
+    });
+}
+
+/**
+ * AI ENGINE: MINIMAX + ALPHABETA
+ */
+function evaluate(b) {
+    let s = 0;
+    for(let r=0;r<8;r++) for(let c=0;c<8;c++) {
+        const p = b[r][c]; if(!p) continue;
+        const v = VALUES[p[1].toLowerCase()];
+        s += (p[0]==='w' ? v : -v);
+    }
+    return s;
+}
+
+function minimax(b, depth, alpha, beta, isMax) {
+    if(depth === 0) return evaluate(b);
+    const curr = isMax ? 'w' : 'b';
+    let moves = [];
+    for(let r=0;r<8;r++) for(let c=0;c<8;c++) 
+        if(b[r][c] && b[r][c][0] === curr) moves = moves.concat(getValidMoves(r,c,b));
+    
+    if(!moves.length) return isCheck(curr, b) ? (isMax ? -1000 : 1000) : 0;
+
+    if(isMax) {
+        let maxE = -Infinity;
+        for(let m of moves) {
+            const nextB = b.map(row => [...row]);
+            nextB[m.dr][m.dc] = nextB[m.sr][m.sc]; nextB[m.sr][m.sc] = '';
+            maxE = Math.max(maxE, minimax(nextB, depth-1, alpha, beta, false));
+            alpha = Math.max(alpha, maxE);
+            if(beta <= alpha) break;
+        }
+        return maxE;
+    } else {
+        let minE = Infinity;
+        for(let m of moves) {
+            const nextB = b.map(row => [...row]);
+            nextB[m.dr][m.dc] = nextB[m.sr][m.sc]; nextB[m.sr][m.sc] = '';
+            minE = Math.min(minE, minimax(nextB, depth-1, alpha, beta, true));
+            beta = Math.min(beta, minE);
+            if(beta <= alpha) break;
+        }
+        return minE;
+    }
+}
+
+function makeAIMove() {
+    let all = [];
+    for(let r=0;r<8;r++) for(let c=0;c<8;c++) 
+        if(board[r][c] && board[r][c][0] === turn) all = all.concat(getValidMoves(r,c,board));
+    
+    if(!all.length) { isThinking = false; return; }
+
+    let bestM = null;
+    let bestV = (turn === 'w') ? -Infinity : Infinity;
+
+    for(let m of all) {
+        const nextB = board.map(row => [...row]);
+        nextB[m.dr][m.dc] = nextB[m.sr][m.sc]; nextB[m.sr][m.sc] = '';
+        let v = minimax(nextB, 2, -Infinity, Infinity, turn === 'b');
+        if(turn === 'w' ? v > bestV : v < bestV) { bestV = v; bestM = m; }
+    }
+    
+    isThinking = false;
+    execMove(bestM);
+}
+
+function isGameOver() {
+    let mCount = 0;
+    for(let r=0;r<8;r++) for(let c=0;c<8;c++) 
+        if(board[r][c] && board[r][c][0]===turn) mCount += getValidMoves(r,c,board).length;
+    
+    if(mCount === 0) {
+        const check = isCheck(turn, board);
+        document.getElementById('end-modal').style.display = 'flex';
+        document.getElementById('modal-title').textContent = check ? "CHECKMATE!" : "STALEMATE!";
+        document.getElementById('modal-desc').textContent = check ? (turn === aiColor ? "AI Menang." : "Anda Menang!") : "Seri.";
+        return true;
+    }
+    return false;
+}
+
+function logMove(m, p) {
+    const l = document.getElementById('move-log');
+    const note = `${p[1]==='P'?'':p[1]}${String.fromCharCode(97+m.dc)}${8-m.dr}`;
+    const d = document.createElement('div');
+    d.className = "flex justify-between py-1.5 border-b border-zinc-900 text-zinc-400 text-[11px]";
+    d.innerHTML = `<span>#${history.length+1} ${note}</span> <span class="opacity-30 uppercase">${p[0]==='w'?'Putih':'Hitam'}</span>`;
+    l.prepend(d);
+}
+
+function undoMove() {
+    if(!history.length || isThinking) return;
+    const prev = history.pop();
+    board = prev.board; turn = prev.turn; lastMove = prev.lastMove;
+    movedSet = prev.movedSet; ep = prev.ep;
+    const log = document.getElementById('move-log');
+    if(log.firstChild) log.removeChild(log.firstChild);
+    updateUIState();
+}
+
+function resetGame() { init(); }
+
+window.onload = init;
+</script>
+</body>
+</html>
